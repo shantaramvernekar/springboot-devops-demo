@@ -1,0 +1,7 @@
+apiVersion: v2
+name: orders-service
+description: Orders REST service
+type: application
+# CI overrides both with --version / --app-version
+version: 0.0.0
+appVersion: "0.0.0"

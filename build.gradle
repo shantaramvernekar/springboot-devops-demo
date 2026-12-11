@@ -1,0 +1,37 @@
+plugins {
+    alias(libs.plugins.spring.boot) apply false
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.dependency.check)
+    alias(libs.plugins.sonarqube)
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+    }
+}
+
+spotless {
+    java {
+        target 'app/src/**/*.java'
+        googleJavaFormat()
+        removeUnusedImports()
+    }
+}
+
+// SCA. Run with: ./gradlew dependencyCheckAggregate (set NVD_API_KEY, it is very slow without)
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    formats = ['HTML', 'SARIF']
+    suppressionFile = 'config/dependency-check-suppressions.xml'
+    nvd {
+        apiKey = System.getenv('NVD_API_KEY')
+    }
+}
+
+// SAST / code quality. Organization and project key are passed in by CI.
+sonar {
+    properties {
+        property 'sonar.host.url', 'https://sonarcloud.io'
+    }
+}

@@ -1,0 +1,72 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "Target (qa takes what dev runs, staging takes what qa runs)"
+        type: choice
+        options: [staging, qa]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.to }} # approval gate
+    concurrency:
+      group: env-${{ inputs.to }}
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: read
+    env:
+      TARGET: ${{ inputs.to }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: environments
+          path: env-state
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the source environment
+        id: src
+        run: |
+          case "$TARGET" in
+            qa) from=dev ;;
+            staging) from=qa ;;
+          esac
+          ./scripts/read-env.sh "env-state/envs/$from/version.yaml" >> "$GITHUB_OUTPUT"
+      - name: Verify the image signature
+        env:
+          IMAGE: ${{ steps.src.outputs.repository }}@${{ steps.src.outputs.digest }}
+        run: ./scripts/verify-image.sh "$IMAGE"
+      - name: Policy check the chart with the target environment's values
+        env:
+          CHART_VERSION: ${{ steps.src.outputs.chartVersion }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm pull "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/orders-service" --version "$CHART_VERSION" -d chart
+          ./scripts/check-manifests.sh "$PWD/chart/orders-service-$CHART_VERSION.tgz" env-state/envs "$TARGET"
+      - uses: ./.github/actions/update-env
+        with:
+          env: ${{ inputs.to }}
+          version: ${{ steps.src.outputs.version }}
+          chart-version: ${{ steps.src.outputs.chartVersion }}
+          digest: ${{ steps.src.outputs.digest }}
+          source-sha: ${{ steps.src.outputs.sourceSha }}
+          mode: ${{ inputs.to == 'qa' && 'push' || 'pr' }}
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,60 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        type: choice
+        options: [dev, qa, staging, prod]
+        required: true
+      version:
+        description: "A version this environment ran before, e.g. 1.0.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.env }}
+    concurrency:
+      group: env-${{ inputs.env }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: environments
+          path: env-state
+          fetch-depth: 0
+      - name: Find that version in the environment's history
+        id: old
+        env:
+          ENV_NAME: ${{ inputs.env }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          cd env-state
+          file="envs/$ENV_NAME/version.yaml"
+          for commit in $(git log --format=%H -- "$file"); do
+            git show "$commit:$file" > /tmp/version.yaml
+            if grep -qxF "version: \"$WANTED\"" /tmp/version.yaml; then
+              ../scripts/read-env.sh /tmp/version.yaml >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::$ENV_NAME never ran $WANTED"
+          exit 1
+      - uses: ./.github/actions/update-env
+        with:
+          env: ${{ inputs.env }}
+          version: ${{ steps.old.outputs.version }}
+          chart-version: ${{ steps.old.outputs.chartVersion }}
+          digest: ${{ steps.old.outputs.digest }}
+          source-sha: ${{ steps.old.outputs.sourceSha }}
+          # Lower environments roll back at once, higher ones go through a PR
+          mode: ${{ (inputs.env == 'dev' || inputs.env == 'qa') && 'push' || 'pr' }}
+          token: ${{ secrets.GITHUB_TOKEN }}

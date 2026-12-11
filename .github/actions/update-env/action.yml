@@ -1,0 +1,23 @@
+name: Update environment state
+description: Records the version an environment should run (Argo CD then syncs it)
+inputs:
+  env: {required: true}
+  version: {required: true}
+  chart-version: {required: true}
+  digest: {required: true}
+  source-sha: {required: true}
+  mode: {required: true, description: "push (deploys now) or pr (deploys on merge)"}
+  token: {required: true}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ENV_NAME: ${{ inputs.env }}
+        VERSION: ${{ inputs.version }}
+        CHART_VERSION: ${{ inputs.chart-version }}
+        DIGEST: ${{ inputs.digest }}
+        SOURCE_SHA: ${{ inputs.source-sha }}
+        MODE: ${{ inputs.mode }}
+      run: ./scripts/update-env.sh "$ENV_NAME" "$VERSION" "$CHART_VERSION" "$DIGEST" "$SOURCE_SHA" "$MODE"

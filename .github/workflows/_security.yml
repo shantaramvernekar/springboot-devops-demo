@@ -1,0 +1,69 @@
+# SAST, SCA, secret scanning and IaC checks
+name: _security
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  codeql:
+    name: SAST (CodeQL)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-build
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          languages: java-kotlin
+          build-mode: manual
+          queries: security-extended
+      - run: ./gradlew compileJava --no-build-cache
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+
+  owasp:
+    name: SCA (OWASP Dependency-Check)
+    runs-on: ubuntu-24.04
+    env:
+      HAS_NVD_KEY: ${{ secrets.NVD_API_KEY != '' }}
+    steps:
+      - name: Explain the skip
+        if: env.HAS_NVD_KEY != 'true'
+        run: echo "::notice::NVD_API_KEY is not set, skipping OWASP Dependency-Check (get a free key at https://nvd.nist.gov/developers/request-an-api-key)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_NVD_KEY == 'true'
+      - uses: ./.github/actions/setup-build
+        if: env.HAS_NVD_KEY == 'true'
+      - run: ./gradlew dependencyCheckAggregate
+        if: env.HAS_NVD_KEY == 'true'
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.HAS_NVD_KEY == 'true'
+        with:
+          name: dependency-check-report
+          path: build/reports/dependency-check-report.*
+
+  secrets-and-config:
+    name: Secrets, Dockerfile and IaC scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Gitleaks (full history)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
+      - name: Trivy misconfiguration scan (Dockerfile and Helm chart)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          version: v0.77.0

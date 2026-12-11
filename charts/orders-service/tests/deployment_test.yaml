@@ -1,0 +1,34 @@
+suite: deployment
+templates:
+  - deployment.yaml
+tests:
+  - it: deploys by digest when one is set
+    set:
+      image.repository: ghcr.io/acme/orders-service
+      image.digest: sha256:abc
+      image.tag: ignored
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/acme/orders-service@sha256:abc
+  - it: falls back to the chart appVersion
+    chart:
+      appVersion: 1.2.3
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/OWNER/orders-service:1.2.3
+  - it: leaves replicas to the HPA when autoscaling
+    set:
+      autoscaling.enabled: true
+    asserts:
+      - notExists:
+          path: spec.replicas
+  - it: runs hardened
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true

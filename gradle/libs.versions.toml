@@ -1,0 +1,11 @@
+[versions]
+spring-boot = "4.2.0"
+spotless = "8.9.0"
+dependency-check = "13.0.0"
+sonarqube = "7.6.0.18749"
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+dependency-check = { id = "org.owasp.dependencycheck", version.ref = "dependency-check" }
+sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }

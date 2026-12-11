@@ -1,0 +1,84 @@
+name: CI (develop)
+
+on:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        run: |
+          version=$(./scripts/version.sh "$GITHUB_REF_NAME" "$GITHUB_RUN_NUMBER")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/_build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  security:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_security.yml
+    secrets: inherit
+
+  helm:
+    uses: ./.github/workflows/_helm.yml
+
+  publish:
+    needs: [version, build, security, helm]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/_publish.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  dependency-graph:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+  deploy-dev:
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    environment: dev
+    concurrency:
+      group: env-dev
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/update-env
+        with:
+          env: dev
+          version: ${{ needs.version.outputs.version }}
+          chart-version: ${{ needs.version.outputs.version }}
+          digest: ${{ needs.publish.outputs.digest }}
+          source-sha: ${{ github.sha }}
+          mode: push
+          token: ${{ secrets.GITHUB_TOKEN }}

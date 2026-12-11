@@ -1,0 +1,12 @@
+# prod: static settings. The deployed version lives next to this file in version.yaml (written by CI).
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+env:
+  SPRING_PROFILES_ACTIVE: prod
+resources:
+  requests: {cpu: 250m, memory: 384Mi}
+  limits: {cpu: "1", memory: 768Mi}
+# On a real cluster with metrics-server, enable the HPA:
+# autoscaling:
+#   enabled: true

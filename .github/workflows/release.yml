@@ -1,0 +1,137 @@
+# Runs when a release or hotfix branch is merged to main. Nothing is rebuilt:
+# the artifacts tested in staging get the final version number.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.p.outputs.release }}
+      version: ${{ steps.p.outputs.version }}
+      rc: ${{ steps.p.outputs.rc }}
+      repository: ${{ steps.p.outputs.repository }}
+      digest: ${{ steps.p.outputs.digest }}
+      sourceSha: ${{ steps.p.outputs.sourceSha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: environments
+          path: env-state
+      - id: p
+        run: |
+          skip() { echo "::notice::$1, nothing to release"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          file=env-state/envs/staging/version.yaml
+          [[ -f $file ]] || skip "nothing is in staging"
+          values=$(./scripts/read-env.sh "$file")
+          get() { echo "$values" | sed -n "s/^$1=//p"; }
+          rc=$(get version)
+          version=${rc%-rc.*}
+          git rev-parse -q --verify "refs/tags/v$version" >/dev/null && skip "v$version is already released"
+
+          base=$(sed -n 's/^version=//p' gradle.properties)
+          [[ $version == "$base" && $rc == "$base"-rc.* ]] || { echo "::error::staging has $rc but main is at $base"; exit 1; }
+          # What is on main must be what was tested
+          git diff --exit-code --stat "$(get sourceSha)" HEAD -- app gradle build.gradle settings.gradle gradle.properties Dockerfile charts ||
+            { echo "::error::main differs from the source of $rc, build and test a new release candidate"; exit 1; }
+
+          {
+            echo "release=true"
+            echo "version=$version"
+            echo "rc=$rc"
+            echo "repository=$(get repository)"
+            echo "digest=$(get digest)"
+            echo "sourceSha=$(get sourceSha)"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # tag and GitHub Release
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RC: ${{ needs.prepare.outputs.rc }}
+      REPOSITORY: ${{ needs.prepare.outputs.repository }}
+      DIGEST: ${{ needs.prepare.outputs.digest }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: ./scripts/verify-image.sh "$REPOSITORY@$DIGEST"
+      - name: Retag the image (same digest)
+        run: docker buildx imagetools create -t "$REPOSITORY:$VERSION" "$REPOSITORY@$DIGEST"
+      - name: Publish the chart under the final version
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm pull "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/orders-service" --version "$RC" --untar --untardir chart
+          ./scripts/publish-chart.sh chart/orders-service "$VERSION"
+      - name: Git tag and GitHub Release with the tested jar
+        run: |
+          curl -fsSL -u "$GITHUB_ACTOR:$GH_TOKEN" -o "orders-service-$VERSION.jar" \
+            "https://maven.pkg.github.com/$GITHUB_REPOSITORY/com/example/orders-service/$RC/orders-service-$RC.jar"
+          gh release create "v$VERSION" "orders-service-$VERSION.jar" --target "$GITHUB_SHA" --generate-notes
+
+  deploy-prod:
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    environment: prod # approval gate, merging the PR is the second one
+    concurrency:
+      group: env-prod
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/update-env
+        with:
+          env: prod
+          version: ${{ needs.prepare.outputs.version }}
+          chart-version: ${{ needs.prepare.outputs.version }}
+          digest: ${{ needs.prepare.outputs.digest }}
+          source-sha: ${{ needs.prepare.outputs.sourceSha }}
+          mode: pr
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  back-merge:
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - run: |
+          if [[ -n $(gh pr list --base develop --head main --json number --jq '.[].number') ]]; then
+            echo "a back-merge PR is already open"
+          else
+            gh pr create --base develop --head main --title "chore: merge main ($VERSION) back into develop" \
+              --body "Keeps develop in step with the release. Bump \`version\` in gradle.properties afterwards."
+          fi

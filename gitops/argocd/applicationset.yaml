@@ -1,0 +1,47 @@
+# One Application per environment that has a version.yaml on the "environments" branch.
+# __OWNER__ placeholders are filled in by scripts/setup-argocd.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: orders
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/__OWNER_REPO__.git
+        revision: environments
+        files:
+          - path: envs/*/version.yaml
+        requeueAfterSeconds: 60
+  template:
+    metadata:
+      name: "orders-{{.env}}"
+    spec:
+      project: orders
+      sources:
+        - repoURL: ghcr.io/__OWNER__/charts
+          chart: orders-service
+          targetRevision: "{{.chartVersion}}"
+          helm:
+            releaseName: orders
+            valueFiles:
+              - "$values/envs/{{.env}}/values.yaml"
+            parameters:
+              - name: image.repository
+                value: "{{.repository}}"
+              - name: image.digest
+                value: "{{.digest}}"
+        - repoURL: https://github.com/__OWNER_REPO__.git
+          targetRevision: environments
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "orders-{{.env}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

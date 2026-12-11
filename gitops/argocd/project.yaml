@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: orders
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/__OWNER_REPO__.git
+    - ghcr.io/__OWNER__/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: orders-*
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+# Public OCI Helm registry, no credentials needed
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ghcr-charts
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: ghcr-charts
+  type: helm
+  url: ghcr.io/__OWNER__/charts
+  enableOCI: "true"

@@ -1,0 +1,6 @@
+# staging: static settings. The deployed version lives next to this file in version.yaml (written by CI).
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+env:
+  SPRING_PROFILES_ACTIVE: staging

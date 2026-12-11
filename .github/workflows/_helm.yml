@@ -1,0 +1,30 @@
+# Validate the chart against every environment. Read-only.
+name: _helm
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Helm lint, test and policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Lint
+        run: helm lint charts/orders-service --strict --set image.digest=sha256:0
+      - name: Unit tests
+        run: |
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.3.0 --verify=false
+          helm unittest charts/orders-service
+      - name: Conftest policy unit tests
+        run: docker run --rm -v "$PWD:/project" openpolicyagent/conftest:v0.71.1 verify -p policy
+      - name: Dockerfile policy
+        run: docker run --rm -v "$PWD:/project" openpolicyagent/conftest:v0.71.1 test -p policy/dockerfile --namespace dockerfile Dockerfile
+      - name: Render, validate and policy-check each environment
+        run: ./scripts/check-manifests.sh

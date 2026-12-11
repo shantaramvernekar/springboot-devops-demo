@@ -1,0 +1,16 @@
+{
+  "name": "springboot-devops-demo",
+  "image": "mcr.microsoft.com/devcontainers/java:25-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": { "helm": "4.3.3", "minikube": "none" },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  "forwardPorts": [8080, 8443],
+  "customizations": {
+    "vscode": {
+      "extensions": ["vscjava.vscode-java-pack", "ms-kubernetes-tools.vscode-kubernetes-tools", "github.vscode-github-actions"]
+    }
+  }
+}
