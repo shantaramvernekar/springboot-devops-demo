@@ -1,0 +1,6 @@
+env: dev
+version: "1.0.0-dev.1"
+chartVersion: "1.0.0-dev.1"
+repository: ghcr.io/shantaramvernekar/orders-service
+digest: sha256:43ecb9c7059ee73b9f1f449f9308836510dc34375c95697ecb8cb580d3db683e
+sourceSha: a9cf7b6e69aaf30df2445493ef512bb3a75e6daf
