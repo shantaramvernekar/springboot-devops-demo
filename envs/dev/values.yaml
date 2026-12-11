@@ -1,0 +1,6 @@
+# dev: static settings. The deployed version lives next to this file in version.yaml (written by CI).
+replicaCount: 1
+podDisruptionBudget:
+  enabled: false
+env:
+  SPRING_PROFILES_ACTIVE: dev
