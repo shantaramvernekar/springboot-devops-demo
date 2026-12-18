@@ -1,7 +1,7 @@
 [versions]
 spring-boot = "4.2.0"
-spotless = "8.9.0"
-dependency-check = "13.0.0"
+spotless = "8.12.0"
+dependency-check = "13.1.0"
 sonarqube = "7.6.0.18749"
 
 [plugins]
